@@ -66,14 +66,12 @@ class TestAddToCart:
         test_product
     ):
         """Test adding same product increases quantity."""
-        # Add first time
         await client.post(
             "/api/v1/cart",
             headers=auth_headers,
             json={"product_id": test_product.id, "quantity": 1}
         )
         
-        # Add second time
         response = await client.post(
             "/api/v1/cart",
             headers=auth_headers,
@@ -83,7 +81,7 @@ class TestAddToCart:
         assert response.status_code == 200
         data = response.json()
         assert len(data["items"]) == 1
-        assert data["items"][0]["quantity"] == 3  # 1 + 2
+        assert data["items"][0]["quantity"] == 3
     
     async def test_add_nonexistent_product(
         self,
@@ -99,6 +97,7 @@ class TestAddToCart:
         
         assert response.status_code == 404
     
+    @pytest.mark.inactive_product
     async def test_add_inactive_product(
         self,
         client: AsyncClient,
@@ -107,9 +106,8 @@ class TestAddToCart:
         test_product
     ):
         """Test adding inactive product fails."""
-        # Deactivate product
         test_product.is_active = False
-        await db_session.commit()
+        await db_session.flush()
         
         response = await client.post(
             "/api/v1/cart",
@@ -150,14 +148,12 @@ class TestUpdateCart:
         test_product
     ):
         """Test updating cart item quantity."""
-        # Add to cart
         await client.post(
             "/api/v1/cart",
             headers=auth_headers,
             json={"product_id": test_product.id, "quantity": 2}
         )
         
-        # Update quantity
         response = await client.put(
             f"/api/v1/cart/{test_product.id}",
             headers=auth_headers,
@@ -176,14 +172,12 @@ class TestUpdateCart:
         test_product
     ):
         """Test updating quantity to 0 removes item."""
-        # Add to cart
         await client.post(
             "/api/v1/cart",
             headers=auth_headers,
             json={"product_id": test_product.id, "quantity": 2}
         )
         
-        # Update to 0
         response = await client.put(
             f"/api/v1/cart/{test_product.id}",
             headers=auth_headers,
@@ -219,14 +213,12 @@ class TestRemoveFromCart:
         test_product
     ):
         """Test removing item from cart."""
-        # Add to cart
         await client.post(
             "/api/v1/cart",
             headers=auth_headers,
             json={"product_id": test_product.id, "quantity": 2}
         )
         
-        # Remove from cart
         response = await client.delete(
             f"/api/v1/cart/{test_product.id}",
             headers=auth_headers
@@ -243,7 +235,6 @@ class TestRemoveFromCart:
         test_products
     ):
         """Test clearing entire cart."""
-        # Add multiple products
         for product in test_products[:3]:
             await client.post(
                 "/api/v1/cart",
@@ -251,7 +242,6 @@ class TestRemoveFromCart:
                 json={"product_id": product.id, "quantity": 1}
             )
         
-        # Clear cart
         response = await client.delete(
             "/api/v1/cart",
             headers=auth_headers
@@ -259,7 +249,6 @@ class TestRemoveFromCart:
         
         assert response.status_code == 200
         
-        # Verify cart is empty
         response = await client.get("/api/v1/cart", headers=auth_headers)
         data = response.json()
         assert len(data["items"]) == 0
@@ -274,12 +263,10 @@ class TestCartRepository:
         
         repo = CartRepository(db_session)
         
-        # Create cart
         cart1 = await repo.get_or_create_cart(test_user.id)
         assert cart1 is not None
         assert cart1.user_id == test_user.id
         
-        # Get existing cart
         cart2 = await repo.get_or_create_cart(test_user.id)
         assert cart2.id == cart1.id
     
@@ -295,11 +282,9 @@ class TestCartRepository:
         repo = CartRepository(db_session)
         cart = await repo.get_or_create_cart(test_user.id)
         
-        # Add item
         success = await repo.add_item(cart.id, test_product.id, 3)
         assert success is True
         
-        # Get cart items
         items = await repo.get_cart_items(cart.id)
         assert len(items) == 1
         product, quantity = items[0]
@@ -318,14 +303,11 @@ class TestCartRepository:
         repo = CartRepository(db_session)
         cart = await repo.get_or_create_cart(test_user.id)
         
-        # Add item
         await repo.add_item(cart.id, test_product.id, 2)
         
-        # Update quantity
         success = await repo.update_item_quantity(cart.id, test_product.id, 5)
         assert success is True
         
-        # Verify
         items = await repo.get_cart_items(cart.id)
         _, quantity = items[0]
         assert quantity == 5
@@ -342,7 +324,6 @@ class TestCartRepository:
         repo = CartRepository(db_session)
         cart = await repo.get_or_create_cart(test_user.id)
         
-        # Add multiple items
         await repo.add_item(cart.id, test_products[0].id, 2)
         await repo.add_item(cart.id, test_products[1].id, 1)
         

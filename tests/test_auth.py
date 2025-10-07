@@ -8,7 +8,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 class TestRegistration:
     """Test user registration."""
-    
+    @pytest.mark.register
     async def test_register_new_user(self, client: AsyncClient):
         """Test successful user registration."""
         response = await client.post(
@@ -48,12 +48,12 @@ class TestRegistration:
             "/api/v1/auth/register",
             json={
                 "email": "user@example.com",
-                "password": "123",  # Too short
+                "password": "123",
                 "username": "user"
             }
         )
         
-        assert response.status_code == 422  # Validation error
+        assert response.status_code == 422
     
     async def test_register_invalid_email(self, client: AsyncClient):
         """Test registration with invalid email fails."""
@@ -71,7 +71,7 @@ class TestRegistration:
 
 class TestLogin:
     """Test user login."""
-    
+    @pytest.mark.login
     async def test_login_success(self, client: AsyncClient, test_user):
         """Test successful login."""
         response = await client.post(
@@ -171,13 +171,11 @@ class TestAuthService:
         
         assert access_token != refresh_token
         
-        # Decode access token
         payload = token_manager.decode_token(access_token)
         assert payload is not None
         assert payload["sub"] == "test@example.com"
         assert payload["type"] == "access"
         
-        # Decode refresh token
         payload = token_manager.decode_token(refresh_token)
         assert payload is not None
         assert payload["type"] == "refresh"
@@ -204,15 +202,12 @@ class TestAuthService:
         
         auth_service = AuthService(db_session)
         
-        # Correct credentials
         user = await auth_service.authenticate_user(test_user.email, "testpass123")
         assert user is not None
         assert user.id == test_user.id
         
-        # Wrong password
         user = await auth_service.authenticate_user(test_user.email, "wrongpass")
         assert user is None
         
-        # Nonexistent user
         user = await auth_service.authenticate_user("nonexistent@test.com", "password")
         assert user is None

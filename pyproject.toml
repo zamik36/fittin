@@ -47,6 +47,11 @@ python_files = ["test_*.py"]
 python_classes = ["Test*"]
 python_functions = ["test_*"]
 addopts = "-v --cov=app --cov-report=term-missing --cov-report=html"
+markers = [
+    "register: тесты для регистрации",
+    "login: тесты для авторизации",
+    "inactive_product: тест добавления неактивного продукта"
+]
 
 [tool.coverage.run]
 source = ["app"]

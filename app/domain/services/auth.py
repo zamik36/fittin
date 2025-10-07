@@ -2,7 +2,7 @@
 Authentication service implementing business logic.
 Follows Single Responsibility and Dependency Inversion principles.
 """
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 from typing import Optional
 from jose import jwt, JWTError
 from passlib.context import CryptContext
@@ -56,9 +56,9 @@ class TokenManager:
         to_encode = data.copy()
         
         if expires_delta:
-            expire = datetime.now() + expires_delta
+            expire = datetime.now(timezone.utc) + expires_delta
         else:
-            expire = datetime.now() + timedelta(minutes=settings.access_token_expire_minutes)
+            expire = datetime.now(timezone.utc) + timedelta(minutes=settings.access_token_expire_minutes)
         
         to_encode.update({"exp": expire, "type": "access"})
         return jwt.encode(to_encode, settings.secret_key, algorithm=settings.algorithm)
@@ -66,7 +66,7 @@ class TokenManager:
     def create_refresh_token(self, data: dict) -> str:
         """Create JWT refresh token."""
         to_encode = data.copy()
-        expire = datetime.utcnow() + timedelta(days=settings.refresh_token_expire_days)
+        expire = datetime.now(timezone.utc) + timedelta(days=settings.refresh_token_expire_days)
         to_encode.update({"exp": expire, "type": "refresh"})
         return jwt.encode(to_encode, settings.secret_key, algorithm=settings.algorithm)
     
@@ -104,8 +104,9 @@ class AuthService:
             return None
         
         # Update last login
-        user.last_login = datetime.utcnow()
-        await self.session.commit()
+        user.last_login = datetime.now(timezone.utc)
+        # await self.session.commit()
+        await self.session.flush()
         
         return user
     
@@ -128,7 +129,8 @@ class AuthService:
             last_name=last_name
         )
         self.session.add(user)
-        await self.session.commit()
+        # await self.session.commit()
+        await self.session.flush()
         await self.session.refresh(user)
         
         return user
@@ -148,11 +150,12 @@ class AuthService:
             oauth_id=oauth_id,
             first_name=first_name,
             last_name=last_name,
-            last_login=datetime.utcnow()
+            last_login=datetime.now(timezone.utc)
         )
         
         self.session.add(user)
-        await self.session.commit()
+        # await self.session.commit()
+        await self.session.flush()
         await self.session.refresh(user)
         
         return user

@@ -3,7 +3,6 @@ Pytest configuration and fixtures.
 """
 import pytest
 import asyncio
-import sys
 from typing import AsyncGenerator
 
 from httpx import AsyncClient, ASGITransport
@@ -13,45 +12,57 @@ from sqlalchemy.pool import NullPool
 from app.main import app
 from app.infrastructure.database.models import Base
 from app.infrastructure.database.session import get_db
-from app.core.config import settings
+from app.infrastructure.cache.redis_cache import cache_service
 
-TEST_DATABASE_URL = "postgresql+asyncpg://fur_shop:fur_shop_pass@localhost:5432/fur_shop_test_db"
+TEST_DATABASE_URL = "postgresql+asyncpg://postgres:1234@localhost:5432/fur_shop_test_db"
+
 
 @pytest.fixture(scope="session")
 def event_loop():
-    """Create an instance of the default event loop for each test session."""
+    """Создает один экземпляр event loop для всей тестовой сессии."""
     loop = asyncio.get_event_loop_policy().new_event_loop()
     yield loop
     loop.close()
 
 
-@pytest.fixture(scope="function")
-async def db_session() -> AsyncGenerator[AsyncSession, None]:
-    """
-    Fixture that creates a new database engine and session for each test function.
-    It creates all tables before the test and drops them afterwards,
-    ensuring a clean state for every test.
-    """
+@pytest.fixture(scope="session")
+async def async_engine():
+    """Создает один движок БД на всю тестовую сессию."""
     engine = create_async_engine(TEST_DATABASE_URL, poolclass=NullPool)
-
+    
     async with engine.begin() as conn:
         await conn.run_sync(Base.metadata.create_all)
+        
+    yield engine
+    
+    async with engine.begin() as conn:
+        await conn.run_sync(Base.metadata.drop_all)
+        
+    await engine.dispose()
+
+
+@pytest.fixture(scope="function")
+async def db_session(async_engine) -> AsyncGenerator[AsyncSession, None]:
+    """
+    Создает новую сессию и транзакцию для каждого теста,
+    откатывая транзакцию после завершения теста
+    """
+    connection = await async_engine.connect()
+    transaction = await connection.begin()
 
     async_session_factory = async_sessionmaker(
-        bind=engine,
+        bind=connection,
         class_=AsyncSession,
         expire_on_commit=False,
     )
+    session = async_session_factory()
 
-    async with async_session_factory() as session:
+    try:
         yield session
-
-    async with engine.begin() as conn:
-        await conn.run_sync(Base.metadata.drop_all)
-
-    await engine.dispose()
-
-# ▲▲▲ КОНЕЦ ИЗМЕНЕНИЙ ▲▲▲
+    finally:
+        await session.close()
+        await transaction.rollback()
+        await connection.close()
 
 
 @pytest.fixture(scope="function")
@@ -72,7 +83,6 @@ async def client(db_session: AsyncSession) -> AsyncGenerator[AsyncClient, None]:
     app.dependency_overrides.clear()
 
 
-# Остальные фикстуры (test_user, auth_token и т.д.) остаются без изменений.
 @pytest.fixture
 async def test_user(db_session: AsyncSession):
     """Create test user."""
@@ -89,7 +99,7 @@ async def test_user(db_session: AsyncSession):
         is_active=True
     )
     db_session.add(user)
-    await db_session.commit()
+    await db_session.flush()
     await db_session.refresh(user)
     return user
 
@@ -126,7 +136,7 @@ async def test_category(db_session: AsyncSession):
         description="Описание тестовой категории"
     )
     db_session.add(category)
-    await db_session.commit()
+    await db_session.flush()
     await db_session.refresh(category)
     return category
 
@@ -149,13 +159,12 @@ async def test_product(db_session: AsyncSession, test_category):
     await db_session.flush()
     await db_session.refresh(product)
     
-    # Add characteristics
     char1 = ProductCharacteristic(product_id=product.id, key="Размер", value="42-46")
     char2 = ProductCharacteristic(product_id=product.id, key="Цвет", value="Черный")
     db_session.add(char1)
     db_session.add(char2)
     
-    await db_session.commit()
+    await db_session.flush()
     await db_session.refresh(product)
     return product
 
@@ -179,9 +188,22 @@ async def test_products(db_session: AsyncSession, test_category):
         db_session.add(product)
         products.append(product)
     
-    await db_session.commit()
+    await db_session.flush()
     
     for product in products:
         await db_session.refresh(product)
     
     return products
+
+
+@pytest.fixture(autouse=True)
+async def clear_redis_cache():
+    """
+    Автоматическая фикстура для очистки кэша Redis перед каждым тестом
+    """
+    await cache_service.connect()
+
+    if cache_service.redis:
+        await cache_service.redis.flushdb()
+
+    await cache_service.close()

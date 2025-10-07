@@ -4,6 +4,7 @@ Tests for orders endpoints.
 import pytest
 from httpx import AsyncClient
 from sqlalchemy.ext.asyncio import AsyncSession
+from unittest.mock import patch
 
 
 class TestCreateOrder:
@@ -17,26 +18,26 @@ class TestCreateOrder:
         test_user
     ):
         """Test creating order from cart."""
-        # Add item to cart
-        await client.post(
+        response = await client.post(
             "/api/v1/cart",
             headers=auth_headers,
             json={"product_id": test_product.id, "quantity": 2}
         )
         
-        # Create order
-        response = await client.post(
-            "/api/v1/orders",
-            headers=auth_headers,
-            json={
-                "delivery_address": "ул. Тестовая, д. 10, кв. 5",
-                "delivery_city": "Москва",
-                "delivery_postal_code": "123456",
-                "contact_phone": "+79991234567",
-                "contact_email": test_user.email,
-                "customer_notes": "Позвонить за час до доставки"
-            }
-        )
+        with patch("app.api.v1.orders.send_order_confirmation.delay") as mock_celery_task:
+            response = await client.post(
+                "/api/v1/orders",
+                headers=auth_headers,
+                json={
+                    "delivery_address": "ул. Тестовая, д. 10, кв. 5",
+                    "delivery_city": "Москва",
+                    "delivery_postal_code": "123456",
+                    "contact_phone": "+79991234567",
+                    "contact_email": test_user.email,
+                    "customer_notes": "Позвонить за час до доставки"
+                }
+            )
+            mock_celery_task.assert_called_once()
         
         assert response.status_code == 201
         data = response.json()
@@ -77,27 +78,25 @@ class TestCreateOrder:
         test_user
     ):
         """Test cart is cleared after creating order."""
-        # Add to cart
         await client.post(
             "/api/v1/cart",
             headers=auth_headers,
             json={"product_id": test_product.id, "quantity": 1}
         )
         
-        # Create order
-        await client.post(
-            "/api/v1/orders",
-            headers=auth_headers,
-            json={
-                "delivery_address": "ул. Тестовая, д. 10",
-                "delivery_city": "Москва",
-                "delivery_postal_code": "123456",
-                "contact_phone": "+79991234567",
-                "contact_email": test_user.email
-            }
-        )
+        with patch("app.api.v1.orders.send_order_confirmation.delay"):
+            await client.post(
+                "/api/v1/orders",
+                headers=auth_headers,
+                json={
+                    "delivery_address": "ул. Тестовая, д. 10",
+                    "delivery_city": "Москва",
+                    "delivery_postal_code": "123456",
+                    "contact_phone": "+79991234567",
+                    "contact_email": test_user.email
+                }
+            )
         
-        # Check cart is empty
         response = await client.get("/api/v1/cart", headers=auth_headers)
         data = response.json()
         assert len(data["items"]) == 0
@@ -114,27 +113,25 @@ class TestCreateOrder:
         initial_stock = test_product.stock_quantity
         quantity_ordered = 3
         
-        # Add to cart
         await client.post(
             "/api/v1/cart",
             headers=auth_headers,
             json={"product_id": test_product.id, "quantity": quantity_ordered}
         )
         
-        # Create order
-        await client.post(
-            "/api/v1/orders",
-            headers=auth_headers,
-            json={
-                "delivery_address": "ул. Тестовая, д. 10",
-                "delivery_city": "Москва",
-                "delivery_postal_code": "123456",
-                "contact_phone": "+79991234567",
-                "contact_email": test_user.email
-            }
-        )
+        with patch("app.api.v1.orders.send_order_confirmation.delay"):
+            await client.post(
+                "/api/v1/orders",
+                headers=auth_headers,
+                json={
+                    "delivery_address": "ул. Тестовая, д. 10",
+                    "delivery_city": "Москва",
+                    "delivery_postal_code": "123456",
+                    "contact_phone": "+79991234567",
+                    "contact_email": test_user.email
+                }
+            )
         
-        # Check stock decreased
         await db_session.refresh(test_product)
         assert test_product.stock_quantity == initial_stock - quantity_ordered
     
@@ -147,22 +144,18 @@ class TestCreateOrder:
         db_session: AsyncSession
     ):
         """Test creating order with insufficient stock fails."""
-        # Set low stock
         test_product.stock_quantity = 1
-        await db_session.commit()
+        await db_session.flush()
         
-        # Try to add more than available
         await client.post(
             "/api/v1/cart",
             headers=auth_headers,
             json={"product_id": test_product.id, "quantity": 1}
         )
         
-        # Manually reduce stock to 0
         test_product.stock_quantity = 0
-        await db_session.commit()
+        await db_session.flush()
         
-        # Try to create order
         response = await client.post(
             "/api/v1/orders",
             headers=auth_headers,
@@ -190,7 +183,6 @@ class TestGetOrders:
         test_user
     ):
         """Test getting user's orders."""
-        # Create order
         await client.post(
             "/api/v1/cart",
             headers=auth_headers,
@@ -209,7 +201,6 @@ class TestGetOrders:
             }
         )
         
-        # Get orders
         response = await client.get(
             "/api/v1/orders",
             headers=auth_headers
@@ -228,7 +219,6 @@ class TestGetOrders:
         test_user
     ):
         """Test getting specific order."""
-        # Create order
         await client.post(
             "/api/v1/cart",
             headers=auth_headers,
@@ -249,7 +239,6 @@ class TestGetOrders:
         
         order_id = create_response.json()["id"]
         
-        # Get order
         response = await client.get(
             f"/api/v1/orders/{order_id}",
             headers=auth_headers
@@ -269,7 +258,6 @@ class TestGetOrders:
         from app.infrastructure.database.models import User, Order
         from app.domain.services.auth import PasswordHasher
         
-        # Create another user
         hasher = PasswordHasher()
         other_user = User(
             email="other@example.com",
@@ -278,10 +266,9 @@ class TestGetOrders:
             is_active=True
         )
         db_session.add(other_user)
-        await db_session.commit()
+        await db_session.flush()
         await db_session.refresh(other_user)
         
-        # Create order for other user
         order = Order(
             order_number="TEST-001",
             user_id=other_user.id,
@@ -293,17 +280,15 @@ class TestGetOrders:
             contact_email=other_user.email
         )
         db_session.add(order)
-        await db_session.commit()
+        await db_session.flush()
         await db_session.refresh(order)
         
-        # Login as test_user
         login_response = await client.post(
             "/api/v1/auth/login",
             data={"username": test_user.email, "password": "testpass123"}
         )
         token = login_response.json()["access_token"]
         
-        # Try to access other user's order
         response = await client.get(
             f"/api/v1/orders/{order.id}",
             headers={"Authorization": f"Bearer {token}"}
@@ -327,7 +312,7 @@ class TestOrderService:
         
         assert number1.startswith("ORD-")
         assert number2.startswith("ORD-")
-        assert number1 != number2  # Should be unique
+        assert number1 != number2
     
     async def test_create_order_transaction(
         self,
@@ -339,14 +324,12 @@ class TestOrderService:
         from app.domain.services.order import OrderService
         from app.infrastructure.repositories.cart import CartRepository
         
-        # Setup cart
         cart_repo = CartRepository(db_session)
         cart = await cart_repo.get_or_create_cart(test_user.id)
         await cart_repo.add_item(cart.id, test_product.id, 2)
         
         initial_stock = test_product.stock_quantity
         
-        # Create order
         order_service = OrderService(db_session)
         order = await order_service.create_order(
             user_id=test_user.id,
@@ -360,11 +343,9 @@ class TestOrderService:
         assert order is not None
         assert order.total_amount == test_product.price * 2
         
-        # Verify stock decreased
         await db_session.refresh(test_product)
         assert test_product.stock_quantity == initial_stock - 2
         
-        # Verify cart cleared
         items = await cart_repo.get_cart_items(cart.id)
         assert len(items) == 0
     
@@ -378,7 +359,6 @@ class TestOrderService:
         from app.domain.services.order import OrderService
         from app.infrastructure.repositories.cart import CartRepository
         
-        # Setup and create order
         cart_repo = CartRepository(db_session)
         cart = await cart_repo.get_or_create_cart(test_user.id)
         await cart_repo.add_item(cart.id, test_product.id, 3)
@@ -393,7 +373,6 @@ class TestOrderService:
             contact_email=test_user.email
         )
         
-        # Get order items
         items = await order_service.get_order_items(order.id)
         assert len(items) == 1
         assert items[0].product_id == test_product.id
@@ -425,7 +404,7 @@ class TestOrderValidation:
                 "delivery_address": "ул. Тестовая, д. 10",
                 "delivery_city": "Москва",
                 "delivery_postal_code": "123456",
-                "contact_phone": "invalid-phone",  # Invalid
+                "contact_phone": "invalid-phone",
                 "contact_email": test_user.email
             }
         )
@@ -443,9 +422,9 @@ class TestOrderValidation:
             "/api/v1/orders",
             headers=auth_headers,
             json={
-                "delivery_address": "Short",  # Too short (< 10 chars)
-                "delivery_city": "М",  # Too short
-                "delivery_postal_code": "12",  # Too short
+                "delivery_address": "Short",
+                "delivery_city": "М",
+                "delivery_postal_code": "12",
                 "contact_phone": "+79991234567",
                 "contact_email": test_user.email
             }
@@ -480,7 +459,6 @@ class TestOrderHistory:
         test_user
     ):
         """Test orders pagination."""
-        # Create 3 orders
         for i in range(3):
             await client.post(
                 "/api/v1/cart",
@@ -500,7 +478,6 @@ class TestOrderHistory:
                 }
             )
         
-        # Get all orders
         response = await client.get(
             "/api/v1/orders",
             headers=auth_headers,
@@ -511,7 +488,6 @@ class TestOrderHistory:
         data = response.json()
         assert len(data) == 3
         
-        # Get paginated
         response = await client.get(
             "/api/v1/orders",
             headers=auth_headers,
@@ -529,7 +505,6 @@ class TestOrderHistory:
         test_user
     ):
         """Test orders are sorted by creation date (newest first)."""
-        # Create multiple orders
         order_ids = []
         for product in test_products[:3]:
             await client.post(
@@ -551,7 +526,6 @@ class TestOrderHistory:
             )
             order_ids.append(response.json()["id"])
         
-        # Get orders
         response = await client.get(
             "/api/v1/orders",
             headers=auth_headers
@@ -560,7 +534,6 @@ class TestOrderHistory:
         data = response.json()
         returned_ids = [order["id"] for order in data]
         
-        # Should be in reverse order (newest first)
         assert returned_ids == list(reversed(order_ids))
 
 

@@ -1,7 +1,7 @@
 """
 Database models following 3NF normalization and SOLID principles.
 """
-from datetime import datetime
+from datetime import datetime, timezone
 from typing import List, Optional
 from sqlalchemy import (
     Boolean, Column, DateTime, Enum, Float, ForeignKey, 
@@ -23,8 +23,8 @@ cart_items = Table(
     Column('cart_id', Integer, ForeignKey('carts.id', ondelete='CASCADE'), nullable=False),
     Column('product_id', Integer, ForeignKey('products.id', ondelete='CASCADE'), nullable=False),
     Column('quantity', Integer, nullable=False, default=1),
-    Column('created_at', DateTime, default=datetime.utcnow),
-    Column('updated_at', DateTime, default=datetime.utcnow, onupdate=datetime.utcnow),
+    Column('created_at', DateTime(timezone=True), default=lambda: datetime.now(timezone.utc)),
+    Column('updated_at', DateTime(timezone=True), default=lambda: datetime.now(timezone.utc), onupdate=lambda: datetime.now(timezone.utc)),
     UniqueConstraint('cart_id', 'product_id', name='uq_cart_product'),
     Index('idx_cart_items_cart', 'cart_id'),
     Index('idx_cart_items_product', 'product_id')
@@ -39,7 +39,7 @@ order_items = Table(
     Column('product_id', Integer, ForeignKey('products.id', ondelete='RESTRICT'), nullable=False),
     Column('quantity', Integer, nullable=False),
     Column('price_at_purchase', Numeric(10, 2), nullable=False),
-    Column('created_at', DateTime, default=datetime.utcnow),
+    Column('created_at', DateTime(timezone=True), default=lambda: datetime.now(timezone.utc)),
     Index('idx_order_items_order', 'order_id'),
     Index('idx_order_items_product', 'product_id')
 )
@@ -53,7 +53,7 @@ product_images = Table(
     Column('image_url', String(500), nullable=False),
     Column('is_primary', Boolean, default=False),
     Column('order', Integer, default=0),
-    Column('created_at', DateTime, default=datetime.utcnow),
+    Column('created_at', DateTime(timezone=True), default=lambda: datetime.now(timezone.utc)),
     Index('idx_product_images_product', 'product_id'),
     Index('idx_product_images_primary', 'product_id', 'is_primary')
 )
@@ -96,9 +96,9 @@ class User(Base):
     oauth_id: Mapped[Optional[str]] = mapped_column(String(255))
     
     # Timestamps
-    created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow)
-    updated_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
-    last_login: Mapped[Optional[datetime]] = mapped_column(DateTime)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=lambda: datetime.now(timezone.utc))
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=lambda: datetime.now(timezone.utc), onupdate=lambda: datetime.now(timezone.utc))
+    last_login: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True))
     
     # Relationships
     cart: Mapped[Optional["Cart"]] = relationship("Cart", back_populates="user", uselist=False, cascade="all, delete-orphan")
@@ -122,8 +122,8 @@ class Category(Base):
     parent_id: Mapped[Optional[int]] = mapped_column(ForeignKey('categories.id', ondelete='CASCADE'))
     
     # Timestamps
-    created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow)
-    updated_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=lambda: datetime.now(timezone.utc))
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=lambda: datetime.now(timezone.utc), onupdate=lambda: datetime.now(timezone.utc))
     
     # Relationships
     parent: Mapped[Optional["Category"]] = relationship("Category", remote_side=[id], back_populates="children")
@@ -153,8 +153,8 @@ class Product(Base):
     category_id: Mapped[int] = mapped_column(ForeignKey('categories.id', ondelete='RESTRICT'), nullable=False)
     
     # Timestamps
-    created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow)
-    updated_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=lambda: datetime.now(timezone.utc))
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=lambda: datetime.now(timezone.utc), onupdate=lambda: datetime.now(timezone.utc))
     
     # Relationships
     category: Mapped["Category"] = relationship("Category", back_populates="products")
@@ -193,8 +193,8 @@ class Cart(Base):
     user_id: Mapped[int] = mapped_column(ForeignKey('users.id', ondelete='CASCADE'), unique=True, nullable=False)
     
     # Timestamps
-    created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow)
-    updated_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=lambda: datetime.now(timezone.utc))
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=lambda: datetime.now(timezone.utc), onupdate=lambda: datetime.now(timezone.utc))
     
     # Relationships
     user: Mapped["User"] = relationship("User", back_populates="cart")
@@ -241,9 +241,9 @@ class Order(Base):
     customer_notes: Mapped[Optional[str]] = mapped_column(Text)
     
     # Timestamps
-    created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow, index=True)
-    updated_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
-    paid_at: Mapped[Optional[datetime]] = mapped_column(DateTime)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=lambda: datetime.now(timezone.utc), index=True)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=lambda: datetime.now(timezone.utc), onupdate=lambda: datetime.now(timezone.utc))
+    paid_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True))
     
     # Relationships
     user: Mapped["User"] = relationship("User", back_populates="orders")
@@ -267,7 +267,7 @@ class RecommendationLog(Base):
     score: Mapped[float] = mapped_column(Float)
     was_clicked: Mapped[bool] = mapped_column(Boolean, default=False)
     was_purchased: Mapped[bool] = mapped_column(Boolean, default=False)
-    created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=lambda: datetime.now(timezone.utc))
     
     __table_args__ = (
         Index('idx_rec_logs_user', 'user_id'),
@@ -283,7 +283,7 @@ class ProductView(Base):
     user_id: Mapped[Optional[int]] = mapped_column(ForeignKey('users.id', ondelete='CASCADE'))
     product_id: Mapped[int] = mapped_column(ForeignKey('products.id', ondelete='CASCADE'), nullable=False)
     session_id: Mapped[str] = mapped_column(String(255), nullable=False)
-    created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow, index=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=lambda: datetime.now(timezone.utc), index=True)
     
     __table_args__ = (
         Index('idx_views_user', 'user_id'),

@@ -1,7 +1,7 @@
 """
 Pydantic schemas for API request/response validation.
 """
-from datetime import datetime
+from datetime import datetime, timezone
 from typing import Optional, List, Dict
 from pydantic import BaseModel, EmailStr, Field, field_validator
 
@@ -204,7 +204,7 @@ class AssistantQuery(BaseModel):
 
 class AssistantResponse(BaseModel):
     answer: str
-    generated_at: datetime = Field(default_factory=datetime.utcnow)
+    generated_at: datetime = Field(default_factory=datetime.now(timezone.utc))
 
 
 class ProductDescriptionGenerate(BaseModel):

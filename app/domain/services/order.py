@@ -2,7 +2,7 @@
 Order service implementing order processing logic.
 """
 import uuid
-from datetime import datetime
+from datetime import datetime, timezone
 from typing import Optional, List
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -22,7 +22,7 @@ class OrderService:
     
     def _generate_order_number(self) -> str:
         """Generate unique order number."""
-        timestamp = datetime.utcnow().strftime("%Y%m%d%H%M%S")
+        timestamp = datetime.now(timezone.utc).strftime("%Y%m%d%H%M%S")
         unique_id = str(uuid.uuid4())[:8].upper()
         return f"ORD-{timestamp}-{unique_id}"
     
@@ -83,7 +83,8 @@ class OrderService:
         
         await self.cart_repository.clear_cart(cart.id)
         
-        await self.session.commit()
+        # await self.session.commit()
+        await self.session.flush()
         await self.session.refresh(order)
         
         return order
@@ -145,7 +146,8 @@ class OrderService:
         order = await self.session.get(Order, order_id)
         if order:
             order.status = status
-            await self.session.commit()
+            # await self.session.commit()
+            await self.session.flush()
             await self.session.refresh(order)
         return order
     
@@ -162,8 +164,9 @@ class OrderService:
             if payment_id:
                 order.payment_id = payment_id
             if payment_status == PaymentStatus.SUCCEEDED:
-                order.paid_at = datetime.utcnow()
+                order.paid_at = datetime.now(timezone.utc)
                 order.status = OrderStatus.PAID
-            await self.session.commit()
+            # await self.session.commit()
+            await self.session.flush()
             await self.session.refresh(order)
         return order

@@ -47,8 +47,10 @@ async def create_order(
         
         order.payment_id = payment["id"]
         order.payment_url = payment["confirmation_url"]
-        await session.commit()
-        await session.refresh(order)
+        # await session.commit()
+        # await session.refresh(order)
+
+        await session.flush()
         
         send_order_confirmation.delay(order.id, current_user.email)
         

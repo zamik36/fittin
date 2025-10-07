@@ -31,7 +31,7 @@ class CacheService:
     async def close(self):
         """Close Redis connection."""
         if self.redis:
-            await self.redis.close()
+            await self.redis.aclose()
     
     async def get(self, key: str) -> Optional[Any]:
         """Get value from cache."""

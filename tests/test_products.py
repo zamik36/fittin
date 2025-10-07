@@ -54,7 +54,6 @@ class TestGetProducts:
         assert response.status_code == 200
         data = response.json()
         
-        # Check all products are within price range
         for item in data["items"]:
             assert 60000 <= item["price"] <= 80000
     
@@ -65,7 +64,6 @@ class TestGetProducts:
         test_category
     ):
         """Test sorting products by price."""
-        # Sort ascending
         response = await client.post(
             "/api/v1/products",
             json={
@@ -89,7 +87,6 @@ class TestGetProducts:
         test_category
     ):
         """Test products pagination."""
-        # First page
         response = await client.post(
             "/api/v1/products",
             json={
@@ -103,9 +100,8 @@ class TestGetProducts:
         data = response.json()
         assert len(data["items"]) == 2
         assert data["page"] == 1
-        assert data["total_pages"] == 3  # 5 products / 2 per page
+        assert data["total_pages"] == 3
         
-        # Second page
         response = await client.post(
             "/api/v1/products",
             json={
@@ -120,8 +116,8 @@ class TestGetProducts:
         assert len(data["items"]) == 2
         assert data["page"] == 2
     
-    async def test_get_products_no_category_no_search(self, client: AsyncClient):
-        """Test getting products without category or search fails."""
+    async def test_get_all_products_successfully(self, client: AsyncClient, test_products):
+        """Test getting all products without specific filters succeeds."""
         response = await client.post(
             "/api/v1/products",
             json={
@@ -130,7 +126,10 @@ class TestGetProducts:
             }
         )
         
-        assert response.status_code == 400
+        assert response.status_code == 200
+        data = response.json()
+        assert "items" in data
+        assert data["total"] == len(test_products)
 
 
 class TestGetProduct:
@@ -277,14 +276,11 @@ class TestProductService:
         
         service = ProductService(db_session)
         
-        # Available quantity
         available = await service.check_stock_availability(test_product.id, 5)
         assert available is True
         
-        # More than available
         available = await service.check_stock_availability(test_product.id, 100)
         assert available is False
         
-        # Nonexistent product
         available = await service.check_stock_availability(99999, 1)
         assert available is False

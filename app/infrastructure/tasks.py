@@ -2,7 +2,7 @@
 Celery background tasks.
 """
 import asyncio
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 from sqlalchemy import select, delete
 
 from app.infrastructure.celery_app import celery_app
@@ -96,7 +96,7 @@ def cleanup_expired_carts():
     async def async_cleanup_expired_carts():
         async for session in session_manager.get_session():
             try:
-                cutoff_date = datetime.utcnow() - timedelta(days=30)
+                cutoff_date = datetime.now(timezone.utc) - timedelta(days=30)
                 
                 result = await session.execute(
                     select(Cart.id).where(Cart.updated_at < cutoff_date)
@@ -125,7 +125,7 @@ def cleanup_old_views():
     async def async_cleanup_old_views():
         async for session in session_manager.get_session():
             try:
-                cutoff_date = datetime.now() - timedelta(days=90)
+                cutoff_date = datetime.now(timezone.utc) - timedelta(days=90)
                 result = await session.execute(
                     delete(ProductView).where(ProductView.created_at < cutoff_date)
                 )
