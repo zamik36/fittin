@@ -2,10 +2,12 @@
 OAuth integration for VK and Yandex.
 Implements Factory pattern for OAuth providers.
 """
-from typing import Optional, Dict
+from typing import Optional, Dict, Tuple
 from abc import ABC, abstractmethod
 import httpx
-from authlib.integrations.starlette_client import OAuth
+import hashlib
+import base64
+import secrets
 from app.core.config import settings
 
 
@@ -24,65 +26,109 @@ class OAuthProvider(ABC):
 
 
 class VKOAuthProvider(OAuthProvider):
-    """VK OAuth implementation."""
-    
+    """VK OAuth implementation with VK ID (новая версия)."""
+
+    _code_verifiers: Dict[str, str] = {}
+
     def __init__(self):
         self.client_id = settings.vk_client_id
         self.client_secret = settings.vk_client_secret
-        self.api_version = "5.131"
-    
+
+    def _generate_pkce_codes(self) -> Tuple[str, str]:
+        """Генерирует code_verifier и code_challenge для PKCE."""
+        verifier = base64.urlsafe_b64encode(secrets.token_bytes(32)).decode('utf-8').rstrip('=')
+        digest = hashlib.sha256(verifier.encode('utf-8')).digest()
+        challenge = base64.urlsafe_b64encode(digest).decode('utf-8').rstrip('=')
+        return verifier, challenge
+
+    def _generate_state(self) -> str:
+        """Генерирует уникальную строку state."""
+        return secrets.token_urlsafe(32)
+
     def get_authorization_url(self, redirect_uri: str) -> str:
-        """Get VK authorization URL."""
+        """Get VK ID authorization URL (новый эндпоинт)."""
+        state = self._generate_state()
+        code_verifier, code_challenge = self._generate_pkce_codes()
+
+        VKOAuthProvider._code_verifiers[state] = code_verifier
+
         return (
-            f"https://oauth.vk.com/authorize?"
+            f"https://id.vk.ru/authorize?"
+            f"response_type=code&"
             f"client_id={self.client_id}&"
             f"redirect_uri={redirect_uri}&"
-            f"response_type=code&"
-            f"scope=email&"
-            f"v={self.api_version}"
+            f"scope=email%20phone&"
+            f"state={state}&"
+            f"code_challenge={code_challenge}&"
+            f"code_challenge_method=S256"
         )
-    
-    async def exchange_code_for_token(self, code: str, redirect_uri: str) -> Optional[Dict]:
-        """Exchange authorization code for access token."""
+
+    async def exchange_code_for_token(self, code: str, redirect_uri: str, device_id: str, state: str) -> Optional[Dict]:
+        """Exchange authorization code for access token (новый API)."""
+        code_verifier = VKOAuthProvider._code_verifiers.pop(state, None)
+        if not code_verifier:
+            print(f"VK token exchange error: No code_verifier found for state {state}")
+            return None
+
         async with httpx.AsyncClient() as client:
             try:
                 response = await client.post(
-                    "https://oauth.vk.com/access_token",
-                    params={
+                    "https://id.vk.ru/oauth2/auth",
+                    data={
+                        "grant_type": "authorization_code",
+                        "code": code,
+                        "code_verifier": code_verifier,
                         "client_id": self.client_id,
-                        "client_secret": self.client_secret,
+                        "device_id": device_id,
                         "redirect_uri": redirect_uri,
-                        "code": code
+                    },
+                    headers={
+                        "Content-Type": "application/x-www-form-urlencoded"
                     }
                 )
-                return response.json()
-            except Exception:
-                return None
-    
-    async def get_user_info(self, access_token: str) -> Optional[Dict]:
-        """Get user info from VK."""
-        async with httpx.AsyncClient() as client:
-            try:
-                response = await client.get(
-                    "https://api.vk.com/method/users.get",
-                    params={
-                        "access_token": access_token,
-                        "v": self.api_version,
-                        "fields": "photo_200"
-                    }
-                )
-                data = response.json()
-                if data.get("response"):
-                    user_data = data["response"][0]
-                    return {
-                        "id": str(user_data["id"]),
-                        "first_name": user_data.get("first_name"),
-                        "last_name": user_data.get("last_name"),
-                        "email": None
-                    }
-            except Exception:
+                response.raise_for_status()
+                token_data = response.json()
+                return token_data
+            except Exception as e:
+                print(f"VK token exchange error: {e}")
+                if hasattr(e, 'response'):
+                    print(f"Response: {e.response.text}")
                 return None
 
+    async def get_user_info(self, access_token: str) -> Optional[Dict]:
+        """Get user info from VK ID (новый API)."""
+        async with httpx.AsyncClient() as client:
+            try:
+                response = await client.post(
+                    "https://id.vk.ru/oauth2/user_info",
+                    data={
+                        "access_token": access_token,
+                        "client_id": self.client_id
+                    },
+                    headers={
+                        "Content-Type": "application/x-www-form-urlencoded"
+                    }
+                )
+                response.raise_for_status()
+                data = response.json()
+
+                if data.get("user"):
+                    user_data = data["user"]
+                    return {
+                        "id": str(user_data["user_id"]),
+                        "first_name": user_data.get("first_name"),
+                        "last_name": user_data.get("last_name"),
+                        "email": user_data.get("email"),
+                        "phone": user_data.get("phone"),
+                        "avatar": user_data.get("avatar"),
+                    }
+                return None
+            except Exception as e:
+                print(f"VK user info error: {e}")
+                if hasattr(e, 'response'):
+                    print(f"Response: {e.response.text}")
+                return None
+            
 
 class YandexOAuthProvider(OAuthProvider):
     """Yandex OAuth implementation."""
@@ -158,25 +204,33 @@ class OAuthProviderFactory:
 
 class OAuthService:
     """Service for OAuth authentication."""
-    
+
     def __init__(self, provider_name: str):
         self.provider = OAuthProviderFactory.create_provider(provider_name)
         if not self.provider:
             raise ValueError(f"Unknown OAuth provider: {provider_name}")
-    
-    async def authenticate(self, code: str, redirect_uri: str) -> Optional[Dict]:
+
+    async def authenticate(self, code: str, redirect_uri: str, device_id: str = "default_device", state: Optional[str] = None) -> Optional[Dict]:
         """Authenticate user with OAuth code."""
-        token_data = await self.provider.exchange_code_for_token(code, redirect_uri)
+        token_data = None
+        if isinstance(self.provider, VKOAuthProvider):
+            if not state:
+                print("Error: 'state' parameter is required for VK authentication.")
+                return None
+            token_data = await self.provider.exchange_code_for_token(code, redirect_uri, device_id, state)
+        else:
+            token_data = await self.provider.exchange_code_for_token(code, redirect_uri)
+
         if not token_data or "access_token" not in token_data:
             return None
-        
+
         access_token = token_data["access_token"]
-        
+
         user_info = await self.provider.get_user_info(access_token)
         if not user_info:
             return None
-        
+
         if "email" in token_data and not user_info.get("email"):
             user_info["email"] = token_data["email"]
-        
+
         return user_info

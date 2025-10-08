@@ -7,11 +7,11 @@ import HomePage from './pages/HomePage'
 import CatalogPage from './pages/CatalogPage'
 import LoginPage from './pages/LoginPage'
 import RegisterPage from './pages/RegisterPage'
-import ProductDetailPage from './pages/ProductDetailPage' // Импорт страницы товара
-import CartPage from './pages/CartPage' // Импорт страницы корзины
+import ProductDetailPage from './pages/ProductDetailPage'
+import CartPage from './pages/CartPage'
 import CheckoutPage from './pages/CheckoutPage';
 import OAuthCallback from './pages/OAuthCallback';
-import OrderSuccessPage from './pages/OrderSuccessPage'; // Импорт страницы успеха
+import OrderSuccessPage from './pages/OrderSuccessPage';
 import OrdersPage from './pages/OrdersPage';
 
 
@@ -35,7 +35,7 @@ function App() {
         <Route path="/register" element={<RegisterPage />} />
         <Route path="/product/:id" element={<ProductDetailPage />} />
         <Route path="/auth/callback" element={<OAuthCallback />} />
-         <Route path="/order-success" element={<OrderSuccessPage />} />
+        <Route path="/order-success" element={<OrderSuccessPage />} />
         
         {/* Protected Routes */}
         <Route 

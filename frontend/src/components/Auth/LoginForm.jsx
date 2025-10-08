@@ -22,9 +22,8 @@ const LoginForm = () => {
   const onSubmit = async (data) => {
     setIsLoading(true)
     try {
-      // Преобразуем данные в формат OAuth2PasswordRequestForm
       const formData = new FormData()
-      formData.append('username', data.email) // OAuth2 использует username для email
+      formData.append('username', data.email)
       formData.append('password', data.password)
 
       const response = await authAPI.login(formData)
@@ -42,12 +41,12 @@ const LoginForm = () => {
 
   const handleOAuthLogin = async (provider) => {
     try {
-      const response = await authAPI[`${provider}Login`]()
-      window.location.href = response.data.authorization_url
+      const response = await authAPI[`${provider}Login`]();
+      window.location.href = response.data.authorization_url;
     } catch (error) {
-      toast.error('Ошибка авторизации')
+      toast.error(`Ошибка авторизации через ${provider}`);
     }
-  }
+  };
 
   return (
     <div className="min-h-screen flex items-center justify-center bg-gray-50 py-12 px-4 sm:px-6 lg:px-8">
@@ -152,7 +151,7 @@ const LoginForm = () => {
                 onClick={() => handleOAuthLogin('vk')}
                 className="w-full inline-flex justify-center py-2 px-4 border border-gray-300 rounded-lg shadow-sm bg-white text-sm font-medium text-gray-500 hover:bg-gray-50"
               >
-                <img src={vkIcon} alt="VK" className="w-5 h-5" />
+                <img src={vkIcon} alt="VK" className="h-5" />
                 <span className="ml-2">VK</span>
               </button>
 

@@ -1,19 +1,43 @@
 import React from 'react'
 import { useParams } from 'react-router-dom'
-import { useQuery } from 'react-query'
-import { productsAPI } from '../utils/api'
+import { useQuery, useQueryClient } from 'react-query'
+import { productsAPI, cartAPI } from '../utils/api'
+import { authUtils } from '../utils/auth'
 import Layout from '../components/Layout/Layout'
-import ProductRecommendations from '../components/Catalog/ProductRecommendations' // НОВЫЙ КОМПОНЕНТ
+import toast from 'react-hot-toast'
+import { ShoppingCart } from 'lucide-react'
+import ProductRecommendations from '../components/Catalog/ProductRecommendations'
 import { Loader } from 'lucide-react'
 import { formatPrice } from '../utils/format'
 
 const ProductDetailPage = () => {
   const { id } = useParams()
+  const queryClient = useQueryClient()
   
   const { data: product, isLoading, isError } = useQuery(
     ['product', id],
     () => productsAPI.getProduct(id).then(res => res.data)
   )
+
+  const handleAddToCart = async () => {
+    if (!authUtils.isAuthenticated()) {
+      toast.error('Необходимо войти в систему')
+      return
+    }
+
+    if (!product) return;
+
+    try {
+      await cartAPI.addToCart({
+        product_id: product.id,
+        quantity: 1,
+      })
+      await queryClient.invalidateQueries('cart')
+      toast.success(`${product.name} добавлен в корзину`)
+    } catch (error) {
+      console.error("Ошибка при добавлении в корзину:", error)
+    }
+  }
 
   if (isLoading) {
     return (
@@ -64,9 +88,18 @@ const ProductDetailPage = () => {
               </div>
             )}
 
-            <button className="btn-primary w-full max-w-sm py-3 text-lg">
+            <button
+              onClick={handleAddToCart}
+              disabled={!product?.is_active}
+              className="btn-primary w-full max-w-sm py-3 text-lg flex items-center justify-center disabled:bg-gray-300 disabled:cursor-not-allowed"
+            >
+              <ShoppingCart className="w-5 h-5 mr-2" />
               Добавить в корзину
             </button>
+
+            {!product?.is_active && (
+                <p className="text-red-600 mt-4">Товара нет в наличии</p>
+            )}
           </div>
         </div>
         

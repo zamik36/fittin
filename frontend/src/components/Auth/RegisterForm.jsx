@@ -47,12 +47,12 @@ const RegisterForm = () => {
 
   const handleOAuthLogin = async (provider) => {
     try {
-      const response = await authAPI[`${provider}Login`]()
-      window.location.href = response.data.authorization_url
+      const response = await authAPI[`${provider}Login`]();
+      window.location.href = response.data.authorization_url;
     } catch (error) {
-      toast.error('Ошибка авторизации')
+      toast.error(`Ошибка авторизации через ${provider}`);
     }
-  }
+  };
 
   return (
     <div className="min-h-screen flex items-center justify-center bg-gray-50 py-12 px-4 sm:px-6 lg:px-8">

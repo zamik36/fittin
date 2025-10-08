@@ -204,7 +204,7 @@ class AssistantQuery(BaseModel):
 
 class AssistantResponse(BaseModel):
     answer: str
-    generated_at: datetime = Field(default_factory=datetime.now(timezone.utc))
+    generated_at: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))
 
 
 class ProductDescriptionGenerate(BaseModel):

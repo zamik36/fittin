@@ -11,6 +11,7 @@ from app.domain.services.auth import AuthService
 from app.infrastructure.database.session import get_db
 from app.infrastructure.integrations.oauth import OAuthService
 from app.infrastructure.tasks import send_welcome_email_task
+from app.core.config import settings
 
 router = APIRouter(prefix="/auth", tags=["Authentication"])
 oauth2_scheme = OAuth2PasswordBearer(tokenUrl="/api/v1/auth/login")
@@ -105,7 +106,7 @@ async def get_current_user_info(
 
 @router.get("/vk")
 async def vk_login():
-    """Redirect to VK OAuth."""
+    """Returns the VK authorization URL."""
     oauth_service = OAuthService("vk")
     from app.core.config import settings
     return {
@@ -115,41 +116,53 @@ async def vk_login():
     }
 
 
-@router.get("/vk/callback", response_model=Token)
+@router.get("/vk/callback")
 async def vk_callback(
     code: str,
+    state: str,
+    device_id: str = "default_device",
     session: AsyncSession = Depends(get_db)
 ):
     """VK OAuth callback."""
-    from app.core.config import settings
-    
     oauth_service = OAuthService("vk")
-    user_info = await oauth_service.authenticate(code, settings.vk_redirect_uri)
+    user_info = await oauth_service.authenticate(code, settings.vk_redirect_uri, device_id, state)
     
-    if not user_info or not user_info.get("email"):
+    if not user_info:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
-            detail="Failed to get user information from VK"
+            detail="Failed to get user information from VK."
         )
+    
+    email = user_info.get("email")
+    if not email:
+        phone = user_info.get("phone")
+        if phone:
+            email = f"{phone}@vk.temp"
+        else:
+            email = f"vk_{user_info['id']}@vk.temp"
+        
+        print(f"Email not provided by VK, using generated: {email}")
     
     auth_service = AuthService(session)
     
     user = await auth_service.get_user_by_oauth("vk", str(user_info["id"]))
-    
     if not user:
-        user = await auth_service.get_user_by_email(user_info["email"])
-        
+        user = await auth_service.get_user_by_email(email)
         if not user:
             user = await auth_service.create_oauth_user(
-                email=user_info["email"],
+                email=email,
                 oauth_provider="vk",
                 oauth_id=str(user_info["id"]),
-                first_name=user_info.get("first_name"),
-                last_name=user_info.get("last_name")
+                first_name=user_info.get("first_name", "VK"),
+                last_name=user_info.get("last_name", "User")
             )
-    
+
     tokens = auth_service.create_tokens(user)
-    return tokens
+    access_token = tokens["access_token"]
+    refresh_token = tokens["refresh_token"]
+
+    redirect_url = f"http://localhost:3001/auth/callback?access_token={access_token}&refresh_token={refresh_token}"
+    return RedirectResponse(url=redirect_url)
 
 
 @router.get("/yandex")
